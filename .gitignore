@@ -1,0 +1,19 @@
+# 构建产物
+build/
+dist/
+obj/
+lib/
+*.exe
+*.dll
+!docs/*.png
+
+# 运行期数据
+settings.ini
+overlay.log
+diag.txt
+data/
+
+# 编辑器
+.vs/
+.idea/
+*.user
