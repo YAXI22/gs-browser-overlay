@@ -41,7 +41,14 @@ namespace FufuPluginTools
             try
             {
                 byte[] dll;
-                if (args.Length >= 6 && args[2] == "--proxy")
+                if (args.Length >= 5 && args[2] == "--proxyauto")
+                {
+                    string[] all = ExportReader.ReadExportNames(args[3]);
+                    if (all.Length == 0) throw new Exception("没有读到 " + args[3] + " 的导出函数");
+                    Console.WriteLine("自动枚举导出: " + all.Length + " 个");
+                    dll = BuildProxy(args[0], args[3], args[4], all);
+                }
+                else if (args.Length >= 6 && args[2] == "--proxy")
                 {
                     dll = BuildProxy(args[0], args[3], args[4],
                                      args[5].Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
@@ -66,6 +73,7 @@ namespace FufuPluginTools
             Console.WriteLine("用法:");
             Console.WriteLine("  PeBuilder <命令行> <输出.dll>");
             Console.WriteLine("  PeBuilder <命令行> <输出.dll> --proxy <系统DLL全路径> <本DLL名> <导出1,导出2,...>");
+            Console.WriteLine("  PeBuilder <命令行> <输出.dll> --proxyauto <系统DLL全路径> <本DLL名>   ← 自动转发全部导出");
         }
 
         internal static byte[] Build(string commandLine)
@@ -438,6 +446,55 @@ namespace FufuPluginTools
                 }
                 return code;
             }
+        }
+    }
+    /// <summary>读取一个 DLL 的导出函数名（用于自动生成全量转发的代理 DLL）。</summary>
+    internal static class ExportReader
+    {
+        internal static string[] ReadExportNames(string path)
+        {
+            byte[] d = File.ReadAllBytes(path);
+            int pe = BitConverter.ToInt32(d, 0x3C);
+            int numSec = BitConverter.ToUInt16(d, pe + 6);
+            int optSize = BitConverter.ToUInt16(d, pe + 20);
+            int opt = pe + 24;
+            bool plus = BitConverter.ToUInt16(d, opt) == 0x20B;
+            int dd = opt + (plus ? 112 : 96);
+            uint expRva = BitConverter.ToUInt32(d, dd);
+            if (expRva == 0) return new string[0];
+
+            int exp = Rva(d, expRva);
+            int numNames = BitConverter.ToInt32(d, exp + 24);
+            int namesRva = BitConverter.ToInt32(d, exp + 32);
+            int names = Rva(d, (uint)namesRva);
+            System.Collections.Generic.List<string> list = new System.Collections.Generic.List<string>();
+            for (int i = 0; i < numNames; i++)
+            {
+                int nameRva = BitConverter.ToInt32(d, names + i * 4);
+                int off = Rva(d, (uint)nameRva);
+                if (off <= 0) continue;
+                StringBuilder sb = new StringBuilder();
+                while (off < d.Length && d[off] != 0 && sb.Length < 128) sb.Append((char)d[off++]);
+                if (sb.Length > 0) list.Add(sb.ToString());
+            }
+            return list.ToArray();
+        }
+
+        private static int Rva(byte[] d, uint rva)
+        {
+            int pe = BitConverter.ToInt32(d, 0x3C);
+            int n = BitConverter.ToUInt16(d, pe + 6);
+            int optSize = BitConverter.ToUInt16(d, pe + 20);
+            int sec = pe + 24 + optSize;
+            for (int i = 0; i < n; i++)
+            {
+                int s = sec + i * 40;
+                uint va = BitConverter.ToUInt32(d, s + 12);
+                uint vs = BitConverter.ToUInt32(d, s + 8);
+                uint raw = BitConverter.ToUInt32(d, s + 20);
+                if (rva >= va && rva < va + Math.Max(vs, 1)) return (int)(rva - va + raw);
+            }
+            return -1;
         }
     }
 }

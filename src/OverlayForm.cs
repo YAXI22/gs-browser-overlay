@@ -141,10 +141,8 @@ namespace GSOverlay
         {
             base.OnLoad(e);
             _gameWasRunning = GameRunning();
-            // 游戏正在运行（被它拉起）时绝不自动弹窗，只等快捷键；
-            // 只有手动单独启动且游戏没开时，首次运行显示一次让用户看到界面。
-            _firstRunShown = !File.Exists(Path.Combine(AppPaths.ExeDir, "settings.ini")) && !_gameWasRunning;
-
+            // 被游戏拉起时不弹窗（只等快捷键）；用户手动双击（便携版）时显示窗口，确认程序跑起来了
+            _firstRunShown = !_gameWasRunning;
             Location = new Point(-32000, -32000);   // 先挪到屏幕外建窗口，避免开机闪一下
             Show();
             LayoutChildren();
@@ -239,31 +237,37 @@ namespace GSOverlay
         /// <summary>原神是否在运行（按进程名判断，不依赖父进程关系，管理员权限下也适用）。</summary>
         private static bool GameRunning()
         {
-            string[] names = { "YuanShen", "GenshinImpact", "YuanShen_global" };
-            foreach (string n in names)
-            {
-                try
-                {
-                    if (System.Diagnostics.Process.GetProcessesByName(n).Length > 0) return true;
-                }
-                catch { }
-            }
-            return false;
+            return Native.IsProcessRunning("YuanShen.exe", "GenshinImpact.exe", "YuanShen_global.exe");
         }
 
-        /// <summary>游戏退出后自动退出悬浮窗。</summary>
+        /// <summary>
+        /// 跟随游戏生命周期：
+        ///   · 启动时游戏已在跑 → 等它退出后关闭
+        ///   · 启动时游戏没跑   → 先等它出现，再等它退出后关闭
+        /// 这样不管先开游戏还是先开悬浮窗，都能在关游戏后自动收掉。
+        /// </summary>
         private void WatchParentProcess()
         {
-
-            if (!_gameWasRunning)
-            {
-                Log.Write("启动时游戏没在运行，不跟随退出");
-                return;
-            }
-            Log.Write("检测到游戏正在运行，退出时将同步关闭悬浮窗");
-
             Thread t = new Thread(delegate ()
             {
+                bool seen = _gameWasRunning;
+                if (seen) Log.Write("游戏正在运行，关闭游戏时将自动退出");
+                else Log.Write("等待游戏启动…");
+
+                int waited = 0;
+                while (!seen && waited < 3600)          // 最多等 1 小时
+                {
+                    Thread.Sleep(2000);
+                    waited += 2;
+                    seen = GameRunning();
+                }
+                if (!seen)
+                {
+                    Log.Write("一直没等到游戏，放弃跟随（悬浮窗保持运行）");
+                    return;
+                }
+                Log.Write("检测到游戏，关闭游戏时将自动退出");
+
                 while (true)
                 {
                     Thread.Sleep(2000);

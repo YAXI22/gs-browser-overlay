@@ -279,6 +279,52 @@ namespace GSOverlay
         internal const uint MOD_CONTROL = 0x0002;
         internal const uint MOD_NOREPEAT = 0x4000;
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct PROCESSENTRY32W
+        {
+            public uint dwSize;
+            public uint cntUsage;
+            public uint th32ProcessID;
+            public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID;
+            public uint cntThreads;
+            public uint th32ParentProcessID;
+            public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool Process32First(IntPtr snap, ref PROCESSENTRY32W entry);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool Process32Next(IntPtr snap, ref PROCESSENTRY32W entry);
+
+        /// <summary>
+        /// 指定名字的进程是否在运行。用进程快照而不是 Process.GetProcessesByName：
+        /// 游戏常常是管理员权限启动的，普通权限下按名枚举可能看不到它。
+        /// </summary>
+        internal static bool IsProcessRunning(params string[] exeNames)
+        {
+            IntPtr snap = CreateToolhelp32Snapshot(0x2, 0);   // TH32CS_SNAPPROCESS
+            if (snap == (IntPtr)(-1)) return false;
+            try
+            {
+                PROCESSENTRY32W e = new PROCESSENTRY32W();
+                e.dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W));
+                if (!Process32First(snap, ref e)) return false;
+                do
+                {
+                    if (string.IsNullOrEmpty(e.szExeFile)) continue;
+                    foreach (string n in exeNames)
+                        if (string.Equals(e.szExeFile, n, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                while (Process32Next(snap, ref e));
+                return false;
+            }
+            finally { CloseHandle(snap); }
+        }
         [StructLayout(LayoutKind.Sequential)]
         private struct PROCESSENTRY32
         {
