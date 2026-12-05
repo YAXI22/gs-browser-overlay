@@ -8,7 +8,7 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-namespace FufuOverlay
+namespace GSOverlay
 {
     /// <summary>
     /// 无边框置顶悬浮浏览器。
@@ -89,7 +89,7 @@ namespace FufuOverlay
             _cfg = Settings.Load();
             _speed = _cfg.Speed;
 
-            Text = "FufuBrowserOverlay";
+            Text = "GSBrowserOverlay";
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
@@ -232,7 +232,7 @@ namespace FufuOverlay
                 Hide();
                 MessageBox.Show("浏览器内核初始化失败：\n" + ex.Message +
                                 "\n\n请确认已安装 WebView2 运行时（Win11 默认自带）。",
-                                "FufuBrowserOverlay", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                                "GSBrowserOverlay", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -690,11 +690,11 @@ namespace FufuOverlay
         {
             const string js =
                 "(function(){" +
-                "if(window.__fufu){return 'exists';}" +
+                "if(window.__gs){return 'exists';}" +
                 "var want=1.0;" +
                 "function vids(){return document.querySelectorAll('video');}" +
                 "function pick(){var v=vids();return v.length?v[v.length-1]:null;}" +
-                "window.__fufu={" +
+                "window.__gs={" +
                 "  setRate:function(r){want=r;vids().forEach(function(v){try{v.playbackRate=r;}catch(e){}});return String(want);}," +
                 "  toggle:function(){var v=pick();if(!v){return 'none';}" +
                 "    try{if(v.paused){v.play();return 'playing';}else{v.pause();return 'paused';}}catch(e){return 'error';}}," +
@@ -736,15 +736,15 @@ namespace FufuOverlay
         private async Task ApplySpeedAsync()
         {
             if (!_coreReady) return;
-            await ExecAsync("(function(){if(!window.__fufu){return 'no-bridge';}" +
-                            "return window.__fufu.setRate(" +
+            await ExecAsync("(function(){if(!window.__gs){return 'no-bridge';}" +
+                            "return window.__gs.setRate(" +
                             _speed.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + ");})()");
         }
 
         private async void TogglePlay()
         {
             if (!_coreReady) return;
-            string r = await ExecAsync("(function(){if(!window.__fufu){return 'no-bridge';}return window.__fufu.toggle();})()");
+            string r = await ExecAsync("(function(){if(!window.__gs){return 'no-bridge';}return window.__gs.toggle();})()");
             if (r == "paused") _play.Text = "▶";
             else if (r == "playing") _play.Text = "⏸";
         }
@@ -780,7 +780,7 @@ namespace FufuOverlay
             _pollBusy = true;
             try
             {
-                string st = await ExecAsync("(function(){if(!window.__fufu){return 'none';}return window.__fufu.status();})()");
+                string st = await ExecAsync("(function(){if(!window.__gs){return 'none';}return window.__gs.status();})()");
                 if (!string.IsNullOrEmpty(st) && st.IndexOf('|') > 0)
                 {
                     string[] parts = st.Split('|');

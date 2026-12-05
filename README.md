@@ -1,4 +1,4 @@
-﻿# FufuBrowserOverlay · 原神游戏内悬浮浏览器
+﻿# GSBrowserOverlay · 原神游戏内悬浮浏览器
 
 在《原神》画面上按一个快捷键，呼出一个**置顶的小浏览器**看视频：边打游戏边看番、看直播，
 支持暂停、倍速、拖动、四边缩放。浏览器跑在独立进程，**不碰游戏内存、不挂钩子**。
@@ -39,7 +39,7 @@ Genshin Impact Game\
 ├─ YuanShen.exe
 ├─ VERSION.dll          ← 代理 DLL（新增）
 └─ GenshinOverlay\      ← 悬浮窗本体（新增）
-   ├─ Overlay\FufuBrowserOverlay.exe
+   ├─ Overlay\GSBrowserOverlay.exe
    └─ README.txt
 ```
 
@@ -57,13 +57,13 @@ FufuLauncher 的插件机制是"把 DLL 注入游戏进程"。本项目已适配
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -LauncherDir "E:\FufuLauncher"
 ```
 
-脚本会自动编译悬浮窗、生成注入用的 `FufuBrowserOverlay.dll`、写入 `config.ini`：
+脚本会自动编译悬浮窗、生成注入用的 `GSBrowserOverlay.dll`、写入 `config.ini`：
 
 ```
 FufuLauncher\
-└─ Plugins\FufuBrowserOverlay\
+└─ Plugins\GSBrowserOverlay\
    ├─ config.ini                 ← 插件清单（名称/描述/快捷键配置）
-   ├─ FufuBrowserOverlay.dll     ← 注入用（2 KB）
+   ├─ GSBrowserOverlay.dll     ← 注入用（2 KB）
    └─ Overlay\                   ← 悬浮窗本体
 ```
 
@@ -102,7 +102,7 @@ FufuLauncher\
 
 **按快捷键没反应？**
 快捷键被别的软件占用时会自动重试一次；仍失败请改 `config.ini` 里的 `HotkeyShow`（虚拟键码）。
-日志在 `%LOCALAPPDATA%\FufuBrowserOverlay\overlay.log`。
+日志在 `%LOCALAPPDATA%\GSBrowserOverlay\overlay.log`。
 
 **游戏里看不到窗口？**
 游戏显示模式请用「无边框窗口」或「窗口」。独占全屏时任何叠加窗口都可能显示不出来（Windows 限制）。

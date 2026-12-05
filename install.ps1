@@ -1,4 +1,4 @@
-﻿# FufuBrowserOverlay 安装脚本
+﻿# GSBrowserOverlay 安装脚本
 #
 # 支持两种安装方式：
 #   1) 丢进原神目录（不需要任何启动器）
@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
 $ProxyName = 'VERSION.dll'
 $PluginName = 'GenshinOverlay'
-$LauncherPluginName = 'FufuBrowserOverlay'
+$LauncherPluginName = 'GSBrowserOverlay'
 
 function Get-Csc {
     $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -42,7 +42,7 @@ function Compile-Overlay([string]$OutDir) {
     $lib = Join-Path $Root 'lib'
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
     & $csc /nologo /target:winexe /platform:anycpu /optimize+ /debug- /codepage:65001 /utf8output `
-        /out:"$OutDir\FufuBrowserOverlay.exe" `
+        /out:"$OutDir\GSBrowserOverlay.exe" `
         /reference:System.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll `
         /reference:"$lib\Microsoft.Web.WebView2.WinForms.dll" `
         /reference:"$lib\Microsoft.Web.WebView2.Core.dll" `
@@ -55,7 +55,7 @@ function Compile-Overlay([string]$OutDir) {
 }
 
 function Build-PeBuilder {
-    $tmp = Join-Path $env:TEMP 'FufuOverlayPeBuilder.exe'
+    $tmp = Join-Path $env:TEMP 'GSOverlayPeBuilder.exe'
     & (Get-Csc) /nologo /target:exe /codepage:65001 /out:"$tmp" /reference:System.dll "$Root\tools\PeBuilder.cs" | Out-Host
     if ($LASTEXITCODE -ne 0) { throw '编译 PeBuilder 失败' }
     return $tmp
@@ -102,7 +102,7 @@ if ($Uninstall) {
     $removed = $false
     if (-not $GameDir) { $GameDir = Find-GameDir }
     if ($GameDir -and (Test-Path (Join-Path $GameDir $PluginName))) {
-        Get-Process FufuBrowserOverlay -ErrorAction SilentlyContinue | Stop-Process -Force
+        Get-Process GSBrowserOverlay -ErrorAction SilentlyContinue | Stop-Process -Force
         $proxy = Join-Path $GameDir $ProxyName
         if (Test-Path $proxy) { Remove-Item $proxy -Force; Write-Host "已删除 $proxy" }
         Remove-Item (Join-Path $GameDir $PluginName) -Recurse -Force
@@ -143,10 +143,10 @@ if ($mode -eq 'game') {
     Write-Host "安装方式：游戏目录（$GameDir）" -ForegroundColor Cyan
 
     $overlayDir = Join-Path $GameDir "$PluginName\Overlay"
-    $overlayExe = Join-Path $overlayDir 'FufuBrowserOverlay.exe'
+    $overlayExe = Join-Path $overlayDir 'GSBrowserOverlay.exe'
 
     Write-Host '1/3 编译悬浮窗…' -ForegroundColor Cyan
-    Get-Process FufuBrowserOverlay -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process GSBrowserOverlay -ErrorAction SilentlyContinue | Stop-Process -Force
     Compile-Overlay $overlayDir
     Copy-Item (Join-Path $Root 'plugin\README.txt') (Join-Path $GameDir $PluginName) -Force
 
@@ -177,16 +177,16 @@ if ($mode -eq 'launcher') {
     }
     $pluginDir = Join-Path $LauncherDir "Plugins\$LauncherPluginName"
     $overlayDir = Join-Path $pluginDir 'Overlay'
-    $overlayExe = Join-Path $overlayDir 'FufuBrowserOverlay.exe'
+    $overlayExe = Join-Path $overlayDir 'GSBrowserOverlay.exe'
 
     Write-Host "安装方式：FufuLauncher 插件（$pluginDir）" -ForegroundColor Cyan
 
     Write-Host '1/3 编译悬浮窗…' -ForegroundColor Cyan
-    Get-Process FufuBrowserOverlay -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process GSBrowserOverlay -ErrorAction SilentlyContinue | Stop-Process -Force
     Compile-Overlay $overlayDir
 
-    Write-Host '2/3 生成注入 DLL（FufuBrowserOverlay.dll）…' -ForegroundColor Cyan
-    Build-InjectDll (Join-Path $pluginDir 'FufuBrowserOverlay.dll') $overlayExe
+    Write-Host '2/3 生成注入 DLL（GSBrowserOverlay.dll）…' -ForegroundColor Cyan
+    Build-InjectDll (Join-Path $pluginDir 'GSBrowserOverlay.dll') $overlayExe
 
     Write-Host '3/3 写入插件清单…' -ForegroundColor Cyan
     Copy-Item (Join-Path $Root 'plugin\config.ini') $pluginDir -Force

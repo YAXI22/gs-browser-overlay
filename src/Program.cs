@@ -8,7 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace FufuOverlay
+namespace GSOverlay
 {
     internal static class Program
     {
@@ -18,7 +18,7 @@ namespace FufuOverlay
             Native.EnableDpiAwareness();
 
             bool createdNew;
-            using (Mutex mutex = new Mutex(true, @"Local\FufuBrowserOverlay.SingleInstance", out createdNew))
+            using (Mutex mutex = new Mutex(true, @"Local\GSBrowserOverlay.SingleInstance", out createdNew))
             {
                 if (!createdNew) return;   // 已有一个在跑，静默退出
                 Application.EnableVisualStyles();
@@ -88,8 +88,8 @@ namespace FufuOverlay
             {
                 string[] candidates =
                 {
-                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FufuBrowserOverlay"),
-                    Path.Combine(Path.GetTempPath(), "FufuBrowserOverlay"),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GSBrowserOverlay"),
+                    Path.Combine(Path.GetTempPath(), "GSBrowserOverlay"),
                     Path.Combine(ExeDir, "data")
                 };
                 foreach (string dir in candidates)
@@ -175,7 +175,7 @@ namespace FufuOverlay
         internal void Save(Rectangle bounds)
         {
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("; FufuBrowserOverlay 运行时状态（由程序自动写入）");
+            sb.AppendLine("; GSBrowserOverlay 运行时状态（由程序自动写入）");
             sb.AppendLine("Url=" + Url);
             sb.AppendLine("Speed=" + Speed.ToString("0.00"));
             sb.AppendLine("X=" + bounds.X);

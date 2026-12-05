@@ -1,4 +1,4 @@
-FufuBrowserOverlay —— 游戏内悬浮浏览器
+GSBrowserOverlay —— 游戏内悬浮浏览器
 =====================================
 
 玩游戏时按一个快捷键，在游戏画面上呼出一个置顶的小浏览器看视频，
@@ -61,14 +61,14 @@ FufuBrowserOverlay —— 游戏内悬浮浏览器
 ▪ 起始网址 / 默认倍速 / 五个快捷键：本插件 config.ini，
   也可以在启动器的插件设置页里改，改完下次启动游戏生效。
 ▪ 窗口位置、大小、上次网址：自动保存在 Overlay\settings.ini。
-▪ 运行日志：%LOCALAPPDATA%\FufuBrowserOverlay\overlay.log
+▪ 运行日志：%LOCALAPPDATA%\GSBrowserOverlay\overlay.log
   （快捷键被占用、浏览器内核失败等都会写在这里）
 
 ————————————————————
 原理
 ————————————————————
-启动器会把本目录下的 FufuBrowserOverlay.dll 注入游戏进程，
-这个 2 KB 的 DLL 只做一件事：拉起 Overlay\FufuBrowserOverlay.exe。
+启动器会把本目录下的 GSBrowserOverlay.dll 注入游戏进程，
+这个 2 KB 的 DLL 只做一件事：拉起 Overlay\GSBrowserOverlay.exe。
 真正的浏览器窗口（WebView2）跑在独立进程里，不碰游戏内存、不挂钩子，
 所以不会影响游戏性能。注入本身仍需你自行承担风险。
 
@@ -76,4 +76,4 @@ FufuBrowserOverlay —— 游戏内悬浮浏览器
 卸载
 ————————————————————
 在启动器插件管理里关闭即可（DLL 会被改名成 .disabled，不再注入）。
-彻底删除：关闭后删掉整个 FufuBrowserOverlay 文件夹。
+彻底删除：关闭后删掉整个 GSBrowserOverlay 文件夹。
