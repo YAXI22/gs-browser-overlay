@@ -140,6 +140,7 @@ namespace GSOverlay
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            Native.DisablePowerThrottling();
             _gameWasRunning = GameRunning();
             // 被游戏拉起时不弹窗（只等快捷键）；用户手动双击（便携版）时显示窗口，确认程序跑起来了
             _firstRunShown = !_gameWasRunning;
@@ -215,8 +216,24 @@ namespace GSOverlay
             try
             {
                 string dataDir = Path.Combine(AppPaths.DataDir, "WebView2");
-                CoreWebView2EnvironmentOptions opt =
-                    new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
+                // 关键：游戏拿到焦点时，Chromium 会把"非活动窗口"当后台降频，导致视频卡顿。
+                // 这里把各类节流全部关掉，让悬浮窗无论焦点在哪都全速渲染。
+                string browserArgs = string.Join(" ", new string[]
+                {
+                    "--autoplay-policy=no-user-gesture-required",
+                    "--disable-background-timer-throttling",
+                    "--disable-backgrounding-occluded-windows",
+                    "--disable-renderer-backgrounding",
+                    "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,UseEcoQoSForBackgroundProcess",
+                    "--disable-ipc-flooding-protection",
+                    "--disable-gpu-compositing"
+                });
+                if (!string.IsNullOrEmpty(_cfg.ExtraArgs))
+                {
+                    browserArgs += " " + _cfg.ExtraArgs;
+                    Log.Write("附加内核参数: " + _cfg.ExtraArgs);
+                }
+                CoreWebView2EnvironmentOptions opt = new CoreWebView2EnvironmentOptions(browserArgs);
                 CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, dataDir, opt);
                 await _web.EnsureCoreWebView2Async(env);
 
@@ -229,6 +246,64 @@ namespace GSOverlay
 
                 _coreReady = true;
                 Log.Write("浏览器内核就绪：" + core.Environment.BrowserVersionString);
+
+                // 帧率探针：每秒统计一次 requestAnimationFrame 次数，判断卡顿是"掉帧"还是"没卡"
+                core.WebMessageReceived += OnWebMessage;
+                try
+                {
+                    await core.AddScriptToExecuteOnDocumentCreatedAsync(@"
+(function () {
+  var n = 0, last = performance.now();
+  function tick(t) {
+    n++;
+    if (t - last >= 5000) {
+      try {
+        window.chrome.webview.postMessage('fps:' + Math.round(n * 1000 / (t - last)));
+        window.chrome.webview.postMessage('vis:' + document.visibilityState + ':' + document.hidden);
+      } catch (e) { }
+      n = 0; last = t;
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  // 每 10 秒上报一次视频丢帧统计
+  setInterval(function () {
+    var v = document.querySelector('video');
+    if (!v || v.paused || !v.getVideoPlaybackQuality) return;
+    try {
+      var q = v.getVideoPlaybackQuality();
+      window.chrome.webview.postMessage('vq:' + q.droppedVideoFrames + '/' + q.totalVideoFrames);
+    } catch (e) { }
+  }, 10000);
+})();");
+                }
+                catch { }
+
+                // 定时把 WebView2 渲染进程优先级拉高（游戏在前台时系统会压低它）
+                _memTimer.Interval = 10000;
+                _memTimer.Tick += delegate
+                {
+                    try
+                    {
+                        var me = System.Diagnostics.Process.GetCurrentProcess();
+                        long ws = me.WorkingSet64 / (1024 * 1024);
+                        long priv = me.PrivateMemorySize64 / (1024 * 1024);
+                        int handles = me.HandleCount;
+                        Log.Write("内存 工作集=" + ws + "MB 私有=" + priv + "MB 句柄=" + handles);
+                    }
+                    catch { }
+                };
+                _memTimer.Start();
+
+                _boostTimer.Interval = 2000;
+                _boostTimer.Tick += delegate
+                {
+                    Native.KeepMemoryResident();
+                    int n = Native.BoostRendererChildren();
+                    if (n > 0 && !_boostLogged) { _boostLogged = true; Log.Write("已提升渲染进程优先级（" + n + " 个）"); }
+                };
+                _boostTimer.Start();
                 Log.Write("配置目录=" + dataDir);
                 try
                 {
@@ -371,6 +446,18 @@ namespace GSOverlay
             };
             menu.Items.Add(clearCache);
             menu.Items.Add("清除登录状态（退出所有网站账号）", null, delegate { LogoutAll(); });
+
+            ToolStripMenuItem compat = new ToolStripMenuItem("兼容渲染（软件合成，重启生效）");
+            compat.CheckOnClick = true;
+            compat.Checked = _cfg.SoftwareCompositing;
+            compat.Click += delegate
+            {
+                _cfg.SoftwareCompositing = compat.Checked;
+                _cfg.Save(new Rectangle(_savedLocation, Size));
+                Log.Write("软件合成=" + compat.Checked);
+                compat.Text = "兼容渲染（软件合成，重启生效）";
+            };
+            menu.Items.Add(compat);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出", null, delegate { Close(); });
             _bar.ContextMenuStrip = menu;
@@ -598,6 +685,12 @@ namespace GSOverlay
         }
 
         private bool _shuttingDown;
+        private readonly System.Windows.Forms.Timer _boostTimer = new System.Windows.Forms.Timer();
+        private bool _boostLogged;
+        private int _lastFps = -1;
+        private int _lastDropped;
+        private string _lastVis = "";
+        private readonly System.Windows.Forms.Timer _memTimer = new System.Windows.Forms.Timer();
 
         private void OnFormClosing(object sender, FormClosingEventArgs e)
         {
@@ -619,9 +712,45 @@ namespace GSOverlay
                 Native.UnregisterHotKey(Handle, HK_MOVE);
             }
             _poll.Stop();
+            try { _boostTimer.Stop(); _boostTimer.Dispose(); } catch { }
             Log.Write("退出");
         }
 
+        private void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            try
+            {
+                string m = e.TryGetWebMessageAsString();
+                if (m == null) return;
+                if (m.StartsWith("vq:"))
+                {
+                    string[] parts = m.Substring(3).Split('/');
+                    int dropped, total;
+                    if (parts.Length == 2 && int.TryParse(parts[0], out dropped) && int.TryParse(parts[1], out total))
+                    {
+                        int delta = dropped - _lastDropped;
+                        _lastDropped = dropped;
+                        Log.Write("视频丢帧 累计=" + dropped + " 总数=" + total + " 近10秒新增=" + (delta < 0 ? 0 : delta));
+                    }
+                    return;
+                }
+                if (m.StartsWith("vis:"))
+                {
+                    if (m != _lastVis) { _lastVis = m; Log.Write("页面状态 " + m.Substring(4)); }
+                    return;
+                }
+                if (!m.StartsWith("fps:")) return;
+                int fps;
+                if (!int.TryParse(m.Substring(4), out fps)) return;
+                // 只在帧率明显变化时记录，避免日志膨胀
+                if (_lastFps < 0 || Math.Abs(fps - _lastFps) >= 5)
+                {
+                    Log.Write("渲染帧率=" + fps + " fps");
+                    _lastFps = fps;
+                }
+            }
+            catch { }
+        }
         private async void ShutdownAsync()
         {
             try
@@ -791,7 +920,7 @@ namespace GSOverlay
 
         private async Task<string> ExecAsync(string js)
         {
-            if (!_coreReady) return null;
+            if (!_coreReady || _shuttingDown) return null;   // 退出过程中不再访问内核
             try
             {
                 string raw = await _web.CoreWebView2.ExecuteScriptAsync(js);

@@ -121,6 +121,8 @@ namespace GSOverlay
         public int HotkeySpeedDown = 0xBD; // Ctrl+Alt+-
         public int HotkeyMove = 0x56;      // Ctrl+Alt+V 移动窗口（M 常被输入法占用）
         public bool ClearCacheOnExit = true;   // 退出时清缓存（保留登录）
+        public string ExtraArgs = "";          // 追加给 WebView2 内核的参数（调试用）
+        public bool SoftwareCompositing = true;  // 软件合成：游戏在前台时不掉帧
 
         private static string SettingsFile
         {
@@ -163,6 +165,8 @@ namespace GSOverlay
             if (map.TryGetValue("HotkeySpeedDown", out v)) { int k; if (int.TryParse(v, out k) && k > 0) HotkeySpeedDown = k; }
             if (map.TryGetValue("HotkeyMove", out v)) { int k; if (int.TryParse(v, out k) && k > 0) HotkeyMove = k; }
             if (map.TryGetValue("ClearCacheOnExit", out v)) ClearCacheOnExit = (v != "0");
+            if (map.TryGetValue("ExtraArgs", out v)) ExtraArgs = (v ?? "").Trim();
+            if (map.TryGetValue("SoftwareCompositing", out v)) SoftwareCompositing = (v != "0");
         }
 
         private static double ParseSpeed(string v, double fallback)
@@ -185,6 +189,8 @@ namespace GSOverlay
             sb.AppendLine("W=" + bounds.Width);
             sb.AppendLine("H=" + bounds.Height);
             sb.AppendLine("ClearCacheOnExit=" + (ClearCacheOnExit ? "1" : "0"));
+            if (!string.IsNullOrEmpty(ExtraArgs)) sb.AppendLine("ExtraArgs=" + ExtraArgs);
+            sb.AppendLine("SoftwareCompositing=" + (SoftwareCompositing ? "1" : "0"));
             try { File.WriteAllText(SettingsFile, sb.ToString(), new UTF8Encoding(false)); }
             catch (Exception ex) { Log.Error("保存设置", ex); }
         }
@@ -282,6 +288,80 @@ namespace GSOverlay
         internal const uint MOD_CONTROL = 0x0002;
         internal const uint MOD_NOREPEAT = 0x4000;
 
+        // ---- 提升子进程（WebView2 渲染器）优先级 ----
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr h);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+
+        /// <summary>
+        /// 把本进程的所有后代 msedgewebview2.exe（浏览器进程 / 渲染进程 / GPU 进程）优先级提到 HIGH。
+        /// WebView2 的进程是三级结构：主程序 → 浏览器进程 → 渲染&GPU 进程，
+        /// 只提直接子进程是不够的。
+        /// </summary>
+        internal static int BoostRendererChildren()
+        {
+            // 先建一张 PID -> (父PID, 名字) 表
+            System.Collections.Generic.Dictionary<uint, uint> parentOf =
+                new System.Collections.Generic.Dictionary<uint, uint>();
+            System.Collections.Generic.List<uint> allPids = new System.Collections.Generic.List<uint>();
+
+            IntPtr snap = CreateToolhelp32Snapshot(0x2, 0);
+            if (snap == (IntPtr)(-1)) return 0;
+            try
+            {
+                PROCESSENTRY32W e = new PROCESSENTRY32W();
+                e.dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W));
+                if (!Process32First(snap, ref e)) return 0;
+                do
+                {
+                    allPids.Add(e.th32ProcessID);
+                    parentOf[e.th32ProcessID] = e.th32ParentProcessID;
+                }
+                while (Process32Next(snap, ref e));
+            }
+            finally { CloseHandle(snap); }
+
+            // 从自己出发，找出所有后代
+            uint me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+            System.Collections.Generic.HashSet<uint> mine = new System.Collections.Generic.HashSet<uint>();
+            mine.Add(me);
+            bool grew = true;
+            while (grew)
+            {
+                grew = false;
+                foreach (uint pid in allPids)
+                {
+                    if (mine.Contains(pid)) continue;
+                    uint parent;
+                    if (parentOf.TryGetValue(pid, out parent) && mine.Contains(parent))
+                    {
+                        mine.Add(pid);
+                        grew = true;
+                    }
+                }
+            }
+
+            int boosted = 0;
+            foreach (uint pid in mine)
+            {
+                if (pid == me) continue;
+                IntPtr h = IntPtr.Zero;
+                try
+                {
+                    // 只处理 WebView2 相关进程
+                    System.Diagnostics.Process p = System.Diagnostics.Process.GetProcessById((int)pid);
+                    if (!p.ProcessName.Equals("msedgewebview2", StringComparison.OrdinalIgnoreCase)) continue;
+                    h = OpenProcess(0x0200 /* PROCESS_SET_INFORMATION */, false, pid);
+                    if (h == IntPtr.Zero) continue;
+                    if (SetPriorityClass(h, 0x0080 /* HIGH_PRIORITY_CLASS */)) boosted++;
+                }
+                catch { }
+                finally { if (h != IntPtr.Zero) CloseHandle(h); }
+            }
+            return boosted;
+        }
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct PROCESSENTRY32W
         {
@@ -295,6 +375,66 @@ namespace GSOverlay
             public int pcPriClassBase;
             public uint dwFlags;
             [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+        }
+
+        // ---- 电源节流（Windows 11 会把后台进程降成"能效模式"，视频就卡）----
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESS_POWER_THROTTLING_STATE
+        {
+            public uint Version;
+            public uint ControlMask;
+            public uint StateMask;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetProcessInformation(IntPtr hProcess, int infoClass,
+                                                         ref PROCESS_POWER_THROTTLING_STATE info, uint size);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetPriorityClass(IntPtr hProcess, uint priorityClass);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr GetCurrentProcess();
+
+
+        // ---- 内存优先级（防止系统在内存紧张时把我们的工作集换出）----
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MEMORY_PRIORITY_INFORMATION
+        {
+            public uint MemoryPriority;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true, EntryPoint = "SetProcessInformation")]
+        private static extern bool SetProcessInformation(IntPtr hProcess, int infoClass,
+                                                         ref MEMORY_PRIORITY_INFORMATION info, uint size);
+
+        /// <summary>把本进程的内存优先级设为 NORMAL（最高一档），避免被系统当作后台进程换出。</summary>
+        internal static void KeepMemoryResident()
+        {
+            try
+            {
+                MEMORY_PRIORITY_INFORMATION mi = new MEMORY_PRIORITY_INFORMATION();
+                mi.MemoryPriority = 5;   // MEMORY_PRIORITY_NORMAL
+                SetProcessInformation(GetCurrentProcess(), 5 /* ProcessMemoryPriority */, ref mi,
+                                      (uint)Marshal.SizeOf(typeof(MEMORY_PRIORITY_INFORMATION)));
+            }
+            catch { }
+        }
+        /// <summary>关闭本进程的电源节流（EcoQoS），并把优先级提到「高于正常」。</summary>
+        internal static void DisablePowerThrottling()
+        {
+            try
+            {
+                PROCESS_POWER_THROTTLING_STATE st = new PROCESS_POWER_THROTTLING_STATE();
+                st.Version = 1;          // PROCESS_POWER_THROTTLING_CURRENT_VERSION
+                st.ControlMask = 0x1;    // PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+                st.StateMask = 0;        // 0 = 不节流
+                SetProcessInformation(GetCurrentProcess(), 4 /* ProcessPowerThrottling */, ref st,
+                                      (uint)Marshal.SizeOf(typeof(PROCESS_POWER_THROTTLING_STATE)));
+            }
+            catch { }
+            try { SetPriorityClass(GetCurrentProcess(), 0x8000 /* ABOVE_NORMAL_PRIORITY_CLASS */); }
+            catch { }
         }
 
         [DllImport("kernel32.dll", SetLastError = true)]
@@ -349,8 +489,6 @@ namespace GSOverlay
         private static extern bool Process32First(IntPtr snap, ref PROCESSENTRY32 entry);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool Process32Next(IntPtr snap, ref PROCESSENTRY32 entry);
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool CloseHandle(IntPtr h);
 
         /// <summary>进程是否还活着（用 Toolhelp 快照，不需要打开目标进程，受限令牌下也能用）。</summary>
         internal static bool ProcessExists(int pid)
