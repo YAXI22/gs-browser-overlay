@@ -120,6 +120,7 @@ namespace GSOverlay
         public int HotkeySpeedUp = 0xBB;   // Ctrl+Alt+=
         public int HotkeySpeedDown = 0xBD; // Ctrl+Alt+-
         public int HotkeyMove = 0x56;      // Ctrl+Alt+V 移动窗口（M 常被输入法占用）
+        public bool ClearCacheOnExit = true;   // 退出时清缓存（保留登录）
 
         private static string SettingsFile
         {
@@ -161,6 +162,7 @@ namespace GSOverlay
             if (map.TryGetValue("HotkeySpeedUp", out v)) { int k; if (int.TryParse(v, out k) && k > 0) HotkeySpeedUp = k; }
             if (map.TryGetValue("HotkeySpeedDown", out v)) { int k; if (int.TryParse(v, out k) && k > 0) HotkeySpeedDown = k; }
             if (map.TryGetValue("HotkeyMove", out v)) { int k; if (int.TryParse(v, out k) && k > 0) HotkeyMove = k; }
+            if (map.TryGetValue("ClearCacheOnExit", out v)) ClearCacheOnExit = (v != "0");
         }
 
         private static double ParseSpeed(string v, double fallback)
@@ -182,6 +184,7 @@ namespace GSOverlay
             sb.AppendLine("Y=" + bounds.Y);
             sb.AppendLine("W=" + bounds.Width);
             sb.AppendLine("H=" + bounds.Height);
+            sb.AppendLine("ClearCacheOnExit=" + (ClearCacheOnExit ? "1" : "0"));
             try { File.WriteAllText(SettingsFile, sb.ToString(), new UTF8Encoding(false)); }
             catch (Exception ex) { Log.Error("保存设置", ex); }
         }

@@ -149,6 +149,18 @@ namespace GSOverlay
             Log.Write("悬浮窗启动，插件目录=" + AppPaths.PluginDir);
             WatchParentProcess();
             BeginInit();
+
+            // 测试钩子：设置环境变量 GS_AUTOCLOSE=5 时，5 秒后自动关闭，用于验证退出清理流程
+            string auto = Environment.GetEnvironmentVariable("GS_AUTOCLOSE");
+            int sec;
+            if (!string.IsNullOrEmpty(auto) && int.TryParse(auto, out sec) && sec > 0)
+            {
+                Log.Write("测试：将在 " + sec + " 秒后自动关闭");
+                System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
+                t.Interval = sec * 1000;
+                t.Tick += delegate { t.Stop(); t.Dispose(); Close(); };
+                t.Start();
+            }
         }
 
         private void RegisterHotkeys()
@@ -217,6 +229,13 @@ namespace GSOverlay
 
                 _coreReady = true;
                 Log.Write("浏览器内核就绪：" + core.Environment.BrowserVersionString);
+                Log.Write("配置目录=" + dataDir);
+                try
+                {
+                    var cookies = await core.CookieManager.GetCookiesAsync("https://www.bilibili.com/");
+                    Log.Write("bilibili cookie 数=" + cookies.Count);
+                }
+                catch (Exception ex) { Log.Write("读取 cookie 失败：" + ex.Message); }
 
                 Navigate(_cfg.Url);
                 Hide();
@@ -340,6 +359,18 @@ namespace GSOverlay
             sizes.DropDownItems.Add("大窗 1280×720", null, delegate { SetWindowSize(1280, 720); });
             sizes.DropDownItems.Add("铺满屏幕（留 40px 边）", null, delegate { FillScreen(); });
             menu.Items.Add(sizes);
+            menu.Items.Add(new ToolStripSeparator());
+            ToolStripMenuItem clearCache = new ToolStripMenuItem("退出时清理缓存（保留登录）");
+            clearCache.CheckOnClick = true;
+            clearCache.Checked = _cfg.ClearCacheOnExit;
+            clearCache.Click += delegate
+            {
+                _cfg.ClearCacheOnExit = clearCache.Checked;
+                _cfg.Save(new Rectangle(_savedLocation, Size));
+                Log.Write("退出清理缓存=" + clearCache.Checked);
+            };
+            menu.Items.Add(clearCache);
+            menu.Items.Add("清除登录状态（退出所有网站账号）", null, delegate { LogoutAll(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("退出", null, delegate { Close(); });
             _bar.ContextMenuStrip = menu;
@@ -566,8 +597,18 @@ namespace GSOverlay
             }
         }
 
+        private bool _shuttingDown;
+
         private void OnFormClosing(object sender, FormClosingEventArgs e)
         {
+            // 第一次关闭请求：先做异步善后（清缓存、让 cookie 落盘），完成后再真正关闭
+            if (!_shuttingDown && _coreReady)
+            {
+                _shuttingDown = true;
+                e.Cancel = true;
+                ShutdownAsync();
+                return;
+            }
             SaveState();
             if (_hotkeysOk)
             {
@@ -581,6 +622,40 @@ namespace GSOverlay
             Log.Write("退出");
         }
 
+        private async void ShutdownAsync()
+        {
+            try
+            {
+                if (_cfg.ClearCacheOnExit)
+                {
+                    Task clear = _web.CoreWebView2.Profile.ClearBrowsingDataAsync(
+                        CoreWebView2BrowsingDataKinds.DiskCache |
+                        CoreWebView2BrowsingDataKinds.CacheStorage);
+                    await Task.WhenAny(clear, Task.Delay(4000));
+                    Log.Write("已清理缓存（cookie / 登录状态保留）");
+                }
+            }
+            catch (Exception ex) { Log.Error("清理缓存", ex); }
+
+            try { _web.Dispose(); } catch { }    // 释放内核，确保 cookie 写回磁盘
+            try { BeginInvoke(new Action(delegate { Close(); })); } catch { }
+        }
+
+        private async void LogoutAll()
+        {
+            if (!_coreReady) return;
+            try
+            {
+                await _web.CoreWebView2.Profile.ClearBrowsingDataAsync(
+                    CoreWebView2BrowsingDataKinds.Cookies |
+                    CoreWebView2BrowsingDataKinds.AllDomStorage |
+                    CoreWebView2BrowsingDataKinds.IndexedDb |
+                    CoreWebView2BrowsingDataKinds.ServiceWorkers);
+                Log.Write("已清除登录状态");
+                Reload();
+            }
+            catch (Exception ex) { Log.Error("清除登录状态", ex); }
+        }
         private void SaveState()
         {
             _cfg.Speed = _speed;

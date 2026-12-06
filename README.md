@@ -1,4 +1,4 @@
-# GSBrowserOverlay · 原神游戏内悬浮浏览器
+﻿# GSBrowserOverlay · 原神游戏内悬浮浏览器
 
 在《原神》画面上按一个快捷键，呼出一个**置顶的小浏览器**看视频：边打游戏边看番、看直播，
 支持暂停、倍速、拖动、四边缩放。
@@ -67,6 +67,9 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -LauncherDir "E:\FufuLaun
 - **缩放**：鼠标移到任意一条边/角（边框 4 像素，指针会变双向箭头）拖动
 - **快捷尺寸**：右键工具条 → 窗口尺寸 → 小 640×360 / 中 960×540 / 大 1280×720 / 铺满屏幕
 - **去黑边**：右键 → 贴合 16:9（视频上下不再留黑边）
+- **右键菜单还有**：
+  - 「退出时清理缓存（保留登录）」默认开启 —— 关闭时清网页缓存，但登录状态保留
+  - 「清除登录状态（退出所有网站账号）」—— 想换账号时用
 
 ## 常见问题
 
@@ -75,6 +78,14 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -LauncherDir "E:\FufuLaun
 试过，不可行：Genshin 的反作弊会扫描已加载模块，发现第三方 `version.dll` 后直接把游戏
 打崩（`0xc0000005` / `ntdll.dll`）。已经把它移除了，别用那类方案，也别拿账号冒险。
 需要"自动出现"就用上面的 FufuLauncher 插件方式。
+
+**登录状态会丢吗？**
+
+不会。登录 cookie 存在 `%LOCALAPPDATA%\GSBrowserOverlay\WebView2`，退出时会先释放浏览器内核、
+把 cookie 写回磁盘再关闭。同时「退出时清理缓存」只清网页缓存（DiskCache / CacheStorage），
+**不碰 cookie**，所以下次打开还是登录状态。
+
+想确认的话看日志 `%LOCALAPPDATA%\GSBrowserOverlay\overlay.log`，启动时会打印 `bilibili cookie 数=N`。
 
 **按快捷键没反应？**
 
